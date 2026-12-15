@@ -3,11 +3,17 @@ android {
     namespace 'io.farliner.slipgate'
     compileSdk 34
     defaultConfig {
-        applicationId 'io.farliner.slipgate.nativeapp'
+        applicationId 'io.farliner.slipgate.port'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0.0-native-alpha'
+        versionCode 2
+        versionName '1.9.1-tpws-preview'
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libtpws.so']
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

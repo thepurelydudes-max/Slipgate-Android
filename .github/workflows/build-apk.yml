@@ -1,4 +1,4 @@
-name: Build Slipgate Android port
+name: Build Slipgate Android no-root
 on:
   push:
     branches: [main, native-engine, port-1.9.1]
@@ -26,10 +26,8 @@ jobs:
           tar -xzf zapret.tar.gz -C original-engine
       - name: Validate and prepare original resources
         run: |
-          python3 -m unittest discover -s tests -p test_port.py
-          python3 scripts/prepare_port.py --source original-source --engine original-engine --dest app/src/main/assets/port
+          python3 scripts/prepare_tpws.py --source original-source --engine original-engine --dest app/src/main/assets/port --jni app/src/main/jniLibs/arm64-v8a
           git -C original-source rev-parse HEAD
-          sh -n app/src/main/assets/root-run.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -53,9 +51,12 @@ jobs:
       - name: Verify APK signature and content
         run: |
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
-          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E 'assets/port/(nfqws|catalog.json)'
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'lib/arm64-v8a/libtpws.so'
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep 'assets/port/catalog.json'
+          unzip -p app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libtpws.so | sha256sum
+          ! unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E 'root-run.sh|assets/port/nfqws'
       - uses: actions/upload-artifact@v4
         with:
-          name: Slipgate-Android-port-1.9.1-preview
+          name: Slipgate-Android-1.9.1-no-root-tpws
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
