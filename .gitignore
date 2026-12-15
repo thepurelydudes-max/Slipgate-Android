@@ -1,5 +1,5 @@
-upstream/
-.gradle/
+/.gradle/
+/local.properties
+/**/build/
+*.iml
 .idea/
-**/build/
-*.apk
