@@ -20,13 +20,25 @@ jobs:
           gradle-version: '8.7'
       - name: Core tests
         run: bash tests/run.sh
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install Android SDK packages
+      - name: Locate and verify Android SDK
+        shell: bash
         run: |
-          command -v sdkmanager
-          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
-          test -f "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/platforms/android-34/android.jar"
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          printf 'sdk.dir=%s\n' "$SDK" > local.properties
+          if [[ ! -s "$SDK/platforms/android-34/android.jar" || ! -x "$SDK/build-tools/34.0.0/aapt2" ]]; then
+            MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [[ ! -x "$MANAGER" ]]; then
+              MANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)"
+            fi
+            test -x "$MANAGER"
+            "$MANAGER" --sdk_root="$SDK" --install "platforms;android-34" "build-tools;34.0.0"
+          fi
+          test -s "$SDK/platforms/android-34/android.jar"
+          test -x "$SDK/build-tools/34.0.0/aapt2"
+          echo "Android SDK 34 verified at $SDK"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
       - name: Upload APK
