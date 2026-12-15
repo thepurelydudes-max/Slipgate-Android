@@ -21,9 +21,9 @@ def ports(value):
 
 def convert(text, available):
     # Only parse arguments of the original winws command; never execute BAT.
-    m=re.search(r'(?im)^\s*"?%BIN%winws(?:\.exe)?"?\s+(.+)',text)
+    m=re.search(r'(?im)^[^\r\n]*?%BIN%winws(?:\.exe)?"?[ \t]+(--[^\r\n]+)',text)
     if not m: raise ValueError('winws invocation not found')
-    lines=text[m.start():].splitlines()
+    lines=text[m.start(1):].splitlines()
     command=[]
     for line in lines:
         command.append(line)
@@ -92,6 +92,7 @@ def prepare(source, engine, dest):
             row.update(compatible=True,tcp=t,udp=u,argumentCount=len(a))
         except ValueError as exc:
             row['reason']=str(exc)
+            print('Skipped',p.name,':',exc)
         catalog.append(row)
     if not any(x['compatible'] for x in catalog): raise SystemExit('No convertible original strategies')
     (dest/'catalog.json').write_text(json.dumps(catalog,ensure_ascii=False),encoding='utf-8')
