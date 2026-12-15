@@ -1,54 +1,66 @@
 package io.farliner.slipgate;
 
-import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.*;
 import android.content.*;
 import android.net.VpnService;
 import android.os.*;
+import android.webkit.*;
 import android.graphics.Color;
-import android.view.*;
-import android.widget.*;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import org.json.*;
 
 public final class MainActivity extends Activity {
-    EditText dns,rules;Switch full;TextView status,diag;Button start,stop,save,test;
-    final Handler handler=new Handler(Looper.getMainLooper());
-    final Runnable tick=new Runnable(){public void run(){status.setText(NativeVpn.status+"\nTX "+NativeVpn.tx.get()+" Б · RX "+NativeVpn.rx.get()+" Б\nTLS records: "+NativeVpn.fragments.get()+" · Hosts: "+NativeVpn.dnsHits.get());handler.postDelayed(this,1000);}};
-    int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
-    TextView label(String t,int size){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(Color.WHITE);v.setPadding(0,dp(8),0,dp(4));return v;}
-    Button button(String t,LinearLayout l){Button b=new Button(this);b.setText(t);b.setAllCaps(false);l.addView(b);return b;}
-    EditText edit(String text,LinearLayout l,boolean multi){EditText e=new EditText(this);e.setText(text);e.setTextColor(Color.WHITE);e.setTextSize(15);e.setSingleLine(!multi);if(multi){e.setMinLines(7);e.setGravity(Gravity.TOP);}l.addView(e,new LinearLayout.LayoutParams(-1,-2));return e;}
+    WebView web;
+    final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);var p=getSharedPreferences("settings",0);
-        ScrollView scroll=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(20),dp(16),dp(20),dp(24));l.setBackgroundColor(Color.rgb(20,24,32));scroll.addView(l);setContentView(scroll);
-        l.addView(label("SLIPGATE  /  NATIVE",26));l.addView(label("1.0.0 alpha · собственный движок",14));
-        status=label("Остановлено",18);l.addView(status);
-        start=button("Запустить",l);stop=button("Остановить",l);
-        l.addView(label("Режим обработки",20));
-        full=new Switch(this);full.setText("TCP/UDP IPv4 + TLS (эксперимент)");full.setTextColor(Color.WHITE);full.setChecked(p.getBoolean("full",false));l.addView(full);
-        l.addView(label("Выключено: только DNS. IPv6 идёт вне туннеля. Для реальной геоблокировки нужен доверенный посредник.",14));
-        l.addView(label("DNS IPv4",18));dns=edit(p.getString("dns","1.1.1.1"),l,false);
-        l.addView(label("Политики доменов",18));l.addView(label("split домен — TLS; direct домен — исключение; host домен IPv4 — DNS. Строки с # — комментарии.",14));
-        rules=edit(p.getString("rules",Policy.DEFAULT),l,true);
-        save=button("Сохранить настройки (перезапустить VPN)",l);
-        test=button("Проверить HTTPS-доступность",l);diag=label("Проверка не подтверждает воспроизведение видео или вход в аккаунт.",14);l.addView(diag);
-        save.setOnClickListener(v->{if(store())Toast.makeText(this,"Сохранено. Перезапустите VPN.",Toast.LENGTH_SHORT).show();});
-        start.setOnClickListener(v->{if(!store())return;Intent i=VpnService.prepare(this);if(i==null)launch();else startActivityForResult(i,42);});
-        stop.setOnClickListener(v->stopService(new Intent(this,NativeVpn.class)));
-        test.setOnClickListener(v->check());
+        super.onCreate(b);
+        getWindow().setStatusBarColor(Color.BLACK);getWindow().setNavigationBarColor(Color.BLACK);
+        web=new WebView(this);web.setBackgroundColor(Color.BLACK);
+        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);
+        s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView w,String u){return true;}
+        });
+        web.addJavascriptInterface(new Bridge(),"SlipgateAndroid");setContentView(web);
+        PortTester.report=getSharedPreferences("settings",0).getString("portReport","{}");
+        web.loadUrl("file:///android_asset/index.html");
     }
-    boolean store(){try{Wire.address(dns.getText().toString());new Policy(rules.getText().toString());getSharedPreferences("settings",0).edit().putString("dns",dns.getText().toString().trim()).putString("rules",rules.getText().toString()).putBoolean("full",full.isChecked()).apply();return true;}catch(Exception e){new AlertDialog.Builder(this).setTitle("Ошибка настроек").setMessage(e.getMessage()).setPositiveButton("OK",null).show();return false;}}
+    void dialog(String title,String message,Runnable confirmed){
+        runOnUiThread(()->new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("Отмена",null).setPositiveButton("Продолжить",(d,w)->confirmed.run()).show());
+    }
+    class Bridge {
+        @JavascriptInterface public String catalog(){try{return PortCore.catalog(MainActivity.this);}catch(Exception e){return "[]";}}
+        @JavascriptInterface public String status(){
+            JSONObject o=PortCore.status();try{o.put("dns",NativeVpn.status).put("dnsHits",NativeVpn.dnsHits.get()).put("testing",PortTester.running).put("testProgress",PortTester.progress).put("report",new JSONObject(PortTester.report));}catch(Exception ignored){}return o.toString();
+        }
+        @JavascriptInterface public String settings(){
+            var p=getSharedPreferences("settings",0);JSONObject o=new JSONObject();
+            try{o.put("dns",p.getString("dns","1.1.1.1")).put("rules",p.getString("rules","")).put("profile",p.getString("portProfile","0"));}catch(Exception ignored){}return o.toString();
+        }
+        @JavascriptInterface public String save(String dns,String rules,String profile){
+            try{
+                Wire.address(dns);new Policy(rules);
+                if(!profile.matches("[0-9]+"))throw new IllegalArgumentException("Профиль");
+                getSharedPreferences("settings",0).edit().putString("dns",dns).putString("rules",rules).putString("portProfile",profile).putBoolean("full",false).apply();
+                return "";
+            }catch(Exception e){return e.getMessage();}
+        }
+        @JavascriptInterface public void rootStart(String profile){
+            if(!profile.matches("[0-9]+")||PortTester.running)return;
+            dialog("Zapret: ROOT","Оригинальный пакетный движок требует ROOT и поддержки NFQUEUE. Он временно добавит собственные правила IPv4 firewall. На неподдерживаемом устройстве запуск завершится ошибкой.",()->worker.execute(()->PortCore.start(MainActivity.this,profile)));
+        }
+        @JavascriptInterface public void rootStop(){if(!PortTester.running)worker.execute(PortCore::stop);}
+        @JavascriptInterface public void test(){
+            dialog("Подбор стратегий","Потребуется ROOT. Сначала остановите другие VPN. Приложение сравнит базовую доступность с каждым совместимым оригинальным профилем. Проверка сайтов не равна проверке видео или входа.",()->PortTester.begin(MainActivity.this));
+        }
+        @JavascriptInterface public void cancel(){PortTester.cancelled=true;}
+        @JavascriptInterface public void dnsStart(){
+            runOnUiThread(()->{getSharedPreferences("settings",0).edit().putBoolean("full",false).apply();Intent i=VpnService.prepare(MainActivity.this);if(i==null)launch();else startActivityForResult(i,42);});
+        }
+        @JavascriptInterface public void dnsStop(){runOnUiThread(()->stopService(new Intent(MainActivity.this,NativeVpn.class)));}
+    }
     void launch(){startForegroundService(new Intent(this,NativeVpn.class));}
     @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==42&&c==RESULT_OK)launch();}
-    @Override protected void onResume(){super.onResume();handler.post(tick);}
-    @Override protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
-    void check(){test.setEnabled(false);diag.setText("Проверка…");new Thread(()->{
-        StringBuilder report=new StringBuilder();
-        for(String host:new String[]{"www.youtube.com","discord.com","www.tiktok.com","chatgpt.com","telegram.org"}){
-            HttpURLConnection c=null;long start=System.currentTimeMillis();
-            try{c=(HttpURLConnection)new URL("https://"+host+"/").openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(5000);int code=c.getResponseCode();report.append(host).append(": HTTP ").append(code).append(" / ").append(System.currentTimeMillis()-start).append(" мс\n");}catch(Exception e){report.append(host).append(": ").append(e.getClass().getSimpleName()).append("\n");}finally{if(c!=null)c.disconnect();}
-        }
-        runOnUiThread(()->{diag.setText(report.toString());test.setEnabled(true);});
-    },"diagnostics").start();}
+    @Override protected void onDestroy(){web.removeJavascriptInterface("SlipgateAndroid");web.destroy();worker.shutdown();super.onDestroy();}
 }

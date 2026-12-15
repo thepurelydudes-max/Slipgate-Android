@@ -1,7 +1,7 @@
-name: Build Slipgate Native APK
+name: Build Slipgate Android port
 on:
   push:
-    branches: [main, native-engine]
+    branches: [main, native-engine, port-1.9.1]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +11,25 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch original Slipgate source tag
+        uses: actions/checkout@v4
+        with:
+          repository: tenstepsbeforedecay/Slipgate
+          ref: '1.9.1'
+          path: original-source
+          persist-credentials: false
+      - name: Fetch pinned original Zapret engine release
+        run: |
+          curl -fL --retry 3 'https://github.com/bol-van/zapret/releases/download/v72.13/zapret-v72.13.tar.gz' -o zapret.tar.gz
+          echo '25c74e6c5f48963fa244c2955e76694a07c39447245a0457e2efdc74b3317e68  zapret.tar.gz' | sha256sum -c -
+          mkdir -p original-engine
+          tar -xzf zapret.tar.gz -C original-engine
+      - name: Validate and prepare original resources
+        run: |
+          python3 -m unittest discover -s tests -p test_port.py
+          python3 scripts/prepare_port.py --source original-source --engine original-engine --dest app/src/main/assets/port
+          git -C original-source rev-parse HEAD
+          sh -n app/src/main/assets/root-run.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,29 +40,22 @@ jobs:
       - name: Core tests
         run: bash tests/run.sh
       - name: Locate and verify Android SDK
-        shell: bash
         run: |
-          set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           printf 'sdk.dir=%s\n' "$SDK" > local.properties
           if [[ ! -s "$SDK/platforms/android-34/android.jar" || ! -x "$SDK/build-tools/34.0.0/aapt2" ]]; then
-            MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
-            if [[ ! -x "$MANAGER" ]]; then
-              MANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager -print -quit)"
-            fi
-            test -x "$MANAGER"
-            "$MANAGER" --sdk_root="$SDK" --install "platforms;android-34" "build-tools;34.0.0"
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --install "platforms;android-34" "build-tools;34.0.0"
           fi
           test -s "$SDK/platforms/android-34/android.jar"
-          test -x "$SDK/build-tools/34.0.0/aapt2"
-          echo "Android SDK 34 verified at $SDK"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - name: Verify APK signature and content
+        run: |
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -E 'assets/port/(nfqws|catalog.json)'
+      - uses: actions/upload-artifact@v4
         with:
-          name: Slipgate-Native-1.0.0-alpha
+          name: Slipgate-Android-port-1.9.1-preview
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

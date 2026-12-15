@@ -1,25 +1,19 @@
-# Slipgate Native Android 1.0.0-alpha
+# Slipgate Android — direct port preview
 
-Независимая экспериментальная реализация принципов [Slipgate для Windows](https://github.com/tenstepsbeforedecay/Slipgate), написанная с нуля на Java и Android SDK. Без ByeDPI, sing-box, Zapret, HEV, сторонних прокси или встроенных внешних серверов. Android 8+. Отдельный applicationId для возможности проверки рядом со старой версией. Старый код сохранён только в резервной ветке archive-0.4.0.
+Experimental Android adaptation of the original Slipgate 1.9.1 source tag, not another Android VPN application. The original source includes Windows strategies, artwork, host lists, and the original strategy test controller. This branch is separate from main until validated.
 
-В публичном upstream на момент разработки доступна документация и лицензия, а не описанные в README исходные каталоги. Поэтому это не буквальный порт исходников и не официальный Android-релиз.
+## Real original engine
+Windows winws uses WinDivert. Android/Linux counterpart nfqws is from the SAME original engine family (bol-van/zapret), not ByeDPI, sing-box, or an Android fork. Official Android ARM64 binary v72.13 is obtained from its pinned official release and checksum verified in CI. The original Windows bundle contains winws generation 1 strategies even though the release notes mention Zapret2; this preview ports that generation only. The original binary cannot execute on Android.
 
-## Реализовано
-- Локальный Android VpnService, два режима: только DNS (по умолчанию) и экспериментальный IPv4 TCP/UDP relay.
-- Собственные IPv4/TCP/UDP кодеки, проверки сумм в тестах, проксирование через защищённые системные сокеты.
-- Политики split/direct/host по суффиксу домена, исключения имеют приоритет. DNS A overrides, NODATA AAAA для overrides, остальные DNS запросы пересылаются на заданный IPv4 резолвер.
-- Экспериментальная фрагментация первого полного plaintext TLS ClientHello на два TLS records при совпадении SNI с правилом. Байты handshake не меняются. TCP sequence numbers между приложением и TUN относятся к исходному потоку.
-- Русский интерфейс, локальные настройки, статистика и проверка HTTP-кодов/задержек, постоянное уведомление при работе VPN.
-- Нет телеметрии, TLS MITM, установки CA или скрытых внешних прокси. DNS по умолчанию 1.1.1.1 (обычный незашифрованный DNS).
+The adapter converts actual original BAT arguments, preserves domain/IP lists and original binary payloads, and replaces the Windows-specific capture filters with temporary IPv4 NFQUEUE rules. Extra game-filter groups are disabled. The engine validates flags with --dry-run before adding its own chains. The root script cleans only its own chains; queue bypass is fail-open. **ROOT and kernel NFQUEUE support are required for real packet-level operation.** No root is requested automatically; user must initiate it. A rooted device must still be tested; firmware compatibility is unknown. The native engine is not rewritten or simulated.
 
-## Использование
-1. Сначала проверить режим DNS. При необходимости изменить резолвер.
-2. Для эксперимента включить TCP/UDP и перезапустить VPN. Проверить сначала обычные сайты, затем целевые сервисы.
-3. Правила: split example.com; direct safe.example.com; host example.com 192.0.2.1 (каждое на отдельной строке; этот IP только пример). Для настоящей геоблокировки в host нужен собственный/доверенный совместимый SNI-посредник, которого приложение не предоставляет.
-4. Не использовать одновременно с другим VPN. При проблемах отключить локальный VPN.
+## No ROOT
+DNS/Hosts only, using the existing Android VpnService in DNS-only mode. No full traffic relay or claim of no-root DPI bypass in this preview. Real geo-blocks may need trusted external DNS/SNI infrastructure not supplied by this application. No automatic external proxy. DoH, Telegram WS, IPv6 packet filtering, actual Zapret2 Lua profiles and the complete original Electron UI are NOT ported yet.
 
-## Ограничения
-Не проверено на телефоне. TCP relay — минимальная собственная реализация, без полноценного TCP congestion control, reassembly/out-of-order, window scaling, IPv6 и поддержки IP-фрагментов. UDP ответы больше MTU отбрасываются; TCP DNS не применяет Hosts. TLS fragmentation срабатывает только когда первый TCP payload содержит весь ClientHello и доступный SNI. ECH, QUIC/HTTP3, зашифрованный DNS, Private DNS, IPv6 (намеренно проходит вне туннеля) могут обойти правила. Не предназначено для конфиденциальности или надёжной защиты трафика. Изменение TLS records не эквивалентно стратегиям Zapret/WinDivert. Геолокация IP при прямом соединении не меняется. Telegram WS, автоматический перебор стратегий, поддержка IPv6/QUIC и полноценный TCP стек ещё не реализованы. Нет гарантии обхода TikTok, ChatGPT или иных сервисов. HTTP 200 и активный VPN не доказывают работоспособность целевого сервиса. Debug APK подписывается временным ключом CI.
+## UI and testing
+Mobile layout adapted from original home/power/status design with original artwork, navigation, original strategy list, DNS/Hosts and logs. Not a byte-for-byte React renderer. Test workflow adapted from original zapret-tester.ts: baseline, each compatible strategy, repeat promising profiles, report improvements and regressions. Requires root and tests only HTTPS content reachability; not video playback or account access. No profile is reported successful merely because the engine starts.
 
-## Сборка
-JDK 17, Gradle 8.7, Android SDK 34. bash tests/run.sh; gradle assembleDebug. GitHub Actions публикует ZIP с APK после успешных тестов и сборки. GPL-3.0; см. LICENSE. Оригинальный Slipgate и его авторы указаны для атрибуции концепции.
+## Sources and licenses
+Original: https://github.com/tenstepsbeforedecay/Slipgate/tree/1.9.1 (GPL-3.0). Original COPYRIGHT, THIRD-PARTY-NOTICES and LICENSE are included in APK assets, alongside original BAT strategies. Original engine source: https://github.com/bol-van/zapret/tree/v72.13 and release archive https://github.com/bol-van/zapret/releases/tag/v72.13 (see engine's LICENSE.txt). Adaptation source here under GPL-3.0. No other Android VPN implementation used.
+
+Build with GitHub Actions. This is a preview and not a proven full replacement for Windows Slipgate. No real device test has been performed.
