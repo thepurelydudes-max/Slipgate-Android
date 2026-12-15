@@ -132,7 +132,7 @@ public final class NativeVpn extends VpnService {
                 tx.addAndGet(b.length);
                 if(!running)return;
                 try{route(new Wire.Packet(b,b.length));}catch(IllegalArgumentException ignored){}
-            },failure->main.post(()->{if(!stopping&&engine==this)requestStop("Ошибка TUN: "+failure);}));
+            },failure->main.post(()->{if(!stopping&&engine==this)NativeVpn.this.requestStop("Ошибка TUN: "+failure);}));
         }
         void start(){Thread t=new Thread(pump,"tun-io");t.start();}
         void route(Wire.Packet p){
