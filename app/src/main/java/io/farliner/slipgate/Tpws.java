@@ -10,6 +10,7 @@ import org.json.*;
 
 final class Tpws implements Closeable {
     static volatile String lastLog="";
+    static final String DEFAULT_EXTRA="tiktok.com\ntiktokcdn.com\nchatgpt.com\nopenai.com";
     volatile java.lang.Process process;
     volatile int port;
     static String read(InputStream i)throws IOException{
@@ -38,14 +39,24 @@ final class Tpws implements Closeable {
         ArrayList<String> cmd=new ArrayList<>(Arrays.asList(exe.getAbsolutePath(),"--socks","--bind-addr=127.0.0.1","--port="+port,"--maxconn=256","--ipcache-hostname=1"));
         if(onlyListed){
             cmd.add("--hostlist="+new File(dir,"list-general.txt"));cmd.add("--hostlist="+new File(dir,"list-google.txt"));
-            cmd.add("--hostlist="+new File(dir,"user.txt"));
+            if(new File(dir,"user.txt").length()>0)cmd.add("--hostlist="+new File(dir,"user.txt"));
         }
-        cmd.add("--hostlist-exclude="+new File(dir,"list-exclude.txt"));cmd.add("--hostlist-exclude="+new File(dir,"exclude-user.txt"));
+        cmd.add("--hostlist-exclude="+new File(dir,"list-exclude.txt"));if(new File(dir,"exclude-user.txt").length()>0)cmd.add("--hostlist-exclude="+new File(dir,"exclude-user.txt"));
         JSONArray args=chosen.getJSONArray("args");for(int i=0;i<args.length();i++)cmd.add(args.getString(i));
         ArrayList<String> dry=new ArrayList<>(cmd);dry.add("--dry-run");
         java.lang.Process validation=new ProcessBuilder(dry).redirectErrorStream(true).start();
-        if(!validation.waitFor(5,TimeUnit.SECONDS)){validation.destroyForcibly();throw new IOException("tpws dry-run timeout");}
-        String validationLog=read(validation.getInputStream());if(validation.exitValue()!=0)throw new IOException("tpws: "+validationLog);
+        StringBuffer validationOutput=new StringBuffer();
+        Thread drainer=new Thread(()->{
+            try(BufferedReader r=new BufferedReader(new InputStreamReader(validation.getInputStream()))){
+                String s;while((s=r.readLine())!=null){if(validationOutput.length()<12000)validationOutput.append(s).append('\n');}
+            }catch(IOException ignored){}
+        },"tpws-dry-log");drainer.setDaemon(true);drainer.start();
+        try{
+            if(!validation.waitFor(5,TimeUnit.SECONDS))throw new IOException("tpws dry-run timeout");
+            drainer.join(500);
+        }finally{if(validation.isAlive())validation.destroyForcibly();}
+        String validationLog=validationOutput.toString();if(validation.exitValue()!=0)throw new IOException("tpws: "+validationLog);
+        log("Starting "+id+" · "+(onlyListed?"Slipgate hostlists":"all hosts")+" · exclusions enabled");
         process=new ProcessBuilder(cmd).redirectErrorStream(true).start();java.lang.Process p=process;
         Thread reader=new Thread(()->{
             try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()))){String s;while((s=r.readLine())!=null)log(s);}catch(IOException ignored){}

@@ -6,8 +6,8 @@ android {
         applicationId 'io.farliner.slipgate.port'
         minSdk 26
         targetSdk 34
-        versionCode 2
-        versionName '1.9.1-tpws-preview'
+        versionCode 3
+        versionName '1.9.1-tpws-fix1'
     }
     packaging {
         jniLibs {
