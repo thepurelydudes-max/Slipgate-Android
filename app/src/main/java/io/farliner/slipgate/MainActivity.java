@@ -1,6 +1,7 @@
 package io.farliner.slipgate;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.*;
 import android.net.VpnService;
 import android.os.*;
